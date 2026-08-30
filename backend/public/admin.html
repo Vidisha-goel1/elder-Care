@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backend Developer Admin Dashboard</title>
+    <style>
+        :root {
+            --bg-main: #f8fafc;
+            --bg-card: #ffffff;
+            --primary: #232F3E;
+            --primary-light: #FF9900;
+            --text-main: #1e293b;
+            --text-secondary: #64748b;
+            --border: #e2e8f0;
+            --danger: #ef4444;
+            --success: #10b981;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-main);
+            color: var(--text-main);
+            margin: 0;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: var(--danger);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 0;
+        }
+        .tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 2rem;
+        }
+        .btn {
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            font-weight: 500;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+            color: var(--text-main);
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+        .btn-primary:hover {
+            background: #1a232f;
+        }
+        .btn-success {
+            background: var(--success);
+            color: white;
+            border-color: var(--success);
+        }
+        .card {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        th {
+            background-color: var(--bg-main);
+            position: sticky;
+            top: 0;
+            text-transform: capitalize;
+        }
+        .truncate {
+            max-width: 150px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        /* Modal Styles */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal-overlay.active {
+            display: flex;
+        }
+        .modal-content {
+            background: var(--bg-card);
+            padding: 2rem;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 800px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        textarea {
+            width: 100%;
+            height: 400px;
+            font-family: monospace;
+            padding: 1rem;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+        .flex-between {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .alert {
+            padding: 10px;
+            background: #fee2e2;
+            color: #991b1b;
+            border-radius: 6px;
+            margin-bottom: 1rem;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🗄️ Backend Data Admin</h1>
+    <p style="color: var(--text-secondary)">Direct access to <code>db.json</code>. Changes here bypass frontend validation and write directly to disk.</p>
+
+    <div class="tabs" id="tabs">
+        <!-- Tabs injected by JS -->
+    </div>
+
+    <div class="card">
+        <div class="flex-between" style="margin-bottom: 1rem;">
+            <h2 id="collectionTitle" style="text-transform: capitalize; margin: 0;">Loading...</h2>
+            <button class="btn btn-success" onclick="openAddModal()">+ Add Raw Record</button>
+        </div>
+        <div style="max-height: 600px; overflow-y: auto;">
+            <table id="dataTable">
+                <thead><tr id="tableHead"></tr></thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="editorModal">
+    <div class="modal-content">
+        <div class="flex-between" style="margin-bottom: 1rem;">
+            <h2 id="modalTitle" style="margin: 0;">Edit Record</h2>
+            <button class="btn" onclick="closeModal()">X</button>
+        </div>
+        <div class="alert" id="errorAlert"></div>
+        <textarea id="jsonEditor"></textarea>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 1rem;">
+            <button class="btn" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveRecord()">Save to Database</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const COLLECTIONS = ['residents', 'medicines', 'healthRecords', 'volunteers', 'activities', 'donations', 'visitors', 'products'];
+    let activeTab = COLLECTIONS[0];
+    let currentData = [];
+    let isAdding = false;
+    let editingId = null;
+
+    // Initialize UI
+    function init() {
+        const tabsDiv = document.getElementById('tabs');
+        tabsDiv.innerHTML = COLLECTIONS.map(col => 
+            `<button class="btn ${col === activeTab ? 'btn-primary' : ''}" onclick="switchTab('${col}')">${col}</button>`
+        ).join('');
+        loadData();
+    }
+
+    function switchTab(col) {
+        activeTab = col;
+        init(); // re-render tabs
+    }
+
+    async function loadData() {
+        document.getElementById('collectionTitle').innerText = `${activeTab} (Loading...)`;
+        try {
+            const res = await fetch(`/api/${activeTab}`);
+            currentData = await res.json();
+            document.getElementById('collectionTitle').innerText = `${activeTab} (${currentData.length})`;
+            renderTable();
+        } catch (e) {
+            alert('Failed to load data from backend.');
+        }
+    }
+
+    function renderTable() {
+        const thead = document.getElementById('tableHead');
+        const tbody = document.getElementById('tableBody');
+        thead.innerHTML = '';
+        tbody.innerHTML = '';
+
+        if (currentData.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="100%" style="text-align: center;">No records found.</td></tr>';
+            return;
+        }
+
+        const columns = Object.keys(currentData[0]).filter(k => k !== 'id').slice(0, 5);
+        
+        thead.innerHTML = `<th>ID</th>` + columns.map(c => `<th>${c}</th>`).join('') + `<th>Actions</th>`;
+
+        tbody.innerHTML = currentData.map(item => {
+            const colsHtml = columns.map(col => {
+                const val = typeof item[col] === 'object' ? JSON.stringify(item[col]) : String(item[col]);
+                return `<td class="truncate" title='${val.replace(/'/g, "&#39;")}'>${val}</td>`;
+            }).join('');
+            
+            return `<tr>
+                <td style="font-weight: bold; color: var(--primary)">${item.id}</td>
+                ${colsHtml}
+                <td>
+                    <button class="btn" style="padding: 2px 6px;" onclick="openEditModal('${item.id}')">Edit</button>
+                    <button class="btn" style="padding: 2px 6px; color: var(--danger); border-color: var(--danger);" onclick="deleteRecord('${item.id}')">Del</button>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    function openEditModal(id) {
+        isAdding = false;
+        editingId = id;
+        const item = currentData.find(d => d.id === id);
+        document.getElementById('modalTitle').innerText = `Edit Record: ${id}`;
+        document.getElementById('jsonEditor').value = JSON.stringify(item, null, 2);
+        document.getElementById('errorAlert').style.display = 'none';
+        document.getElementById('editorModal').classList.add('active');
+    }
+
+    function openAddModal() {
+        isAdding = true;
+        editingId = null;
+        document.getElementById('modalTitle').innerText = `Add New ${activeTab}`;
+        document.getElementById('jsonEditor').value = '{\n  \n}';
+        document.getElementById('errorAlert').style.display = 'none';
+        document.getElementById('editorModal').classList.add('active');
+    }
+
+    function closeModal() {
+        document.getElementById('editorModal').classList.remove('active');
+    }
+
+    async function saveRecord() {
+        const rawJson = document.getElementById('jsonEditor').value;
+        const errAlert = document.getElementById('errorAlert');
+        let parsed;
+        try {
+            parsed = JSON.parse(rawJson);
+        } catch (e) {
+            errAlert.innerText = 'Invalid JSON: ' + e.message;
+            errAlert.style.display = 'block';
+            return;
+        }
+
+        try {
+            const url = isAdding ? `/api/${activeTab}` : `/api/${activeTab}/${editingId}`;
+            const method = isAdding ? 'POST' : 'PUT';
+            
+            const res = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(parsed)
+            });
+
+            if (!res.ok) throw new Error('API returned ' + res.statusText);
+            
+            closeModal();
+            loadData();
+        } catch (e) {
+            errAlert.innerText = 'Save failed: ' + e.message;
+            errAlert.style.display = 'block';
+        }
+    }
+
+    async function deleteRecord(id) {
+        if (!confirm(`Permanently delete record ${id}?`)) return;
+        try {
+            await fetch(`/api/${activeTab}/${id}`, { method: 'DELETE' });
+            loadData();
+        } catch (e) {
+            alert('Delete failed.');
+        }
+    }
+
+    // Start
+    init();
+</script>
+
+</body>
+</html>
